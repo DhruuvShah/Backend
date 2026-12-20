@@ -1,291 +1,284 @@
-/* eslint-disable no-unused-vars */
-import React, { useState, useEffect, useRef } from "react";
-import axios from "axios";
+import { useContext } from "react";
+import Brand from "./Brand";
+import { Caption, Writing } from "./Caption";
+import { AuthContext } from "../context/auth";
+import { useEffect, useState, useRef } from "react";
+import {
+  ImagePlus,
+  Sparkles,
+  Copy,
+  Trash2,
+  LogOut,
+  PenLine,
+  RefreshCw,
+  History,
+  X,
+} from "lucide-react";
 import toast from "react-hot-toast";
-import { motion, AnimatePresence } from "framer-motion";
-import LoadingDots from "./LoadingDots";
-import "./Home.css";
+import api from "../api/axios";
 
-const contentVariants = {
-  initial: { opacity: 0, scale: 0.9 },
-  animate: { opacity: 1, scale: 1 },
-  exit: { opacity: 0, scale: 0.9 },
-  transition: { duration: 0.3, ease: "easeInOut" },
-};
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success("Caption copied");
+  } catch {
+    toast.error("Select the text to copy it manually.");
+  }
+}
 
-function Home() {
+export default function Home() {
+  const [library, setLibrary] = useState(false);
+  const { user, logout } = useContext(AuthContext);
   const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState("");
-  const [generatedCaption, setGeneratedCaption] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const fileInputRef = useRef(null);
   const [posts, setPosts] = useState([]);
-
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [history, setHistory] = useState("Loading captions…");
+  const [error, setError] = useState("");
+  const [drag, setDrag] = useState(false);
+  const input = useRef(null);
+  const image = useRef(null);
   useEffect(() => {
-    const fetchPosts = async () => {
-      try {
-        const response = await axios.get("/api/posts", {
-          withCredentials: true,
-        });
-        setPosts(response.data);
-      } catch (err) {
-        console.error("Failed to fetch history:", err);
-      }
-    };
-    fetchPosts();
+    const controller = new AbortController();
+    api
+      .get("/posts", { signal: controller.signal })
+      .then(({ data }) => {
+        setPosts((current) => [
+          ...current,
+          ...data.filter((p) => !current.some((c) => c._id === p._id)),
+        ]);
+        setHistory("");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setHistory("Could not load history. Refresh to try again.");
+      });
+    return () => controller.abort();
   }, []);
-
   useEffect(() => {
-    return () => {
-      if (preview) URL.revokeObjectURL(preview);
-    };
-  }, [preview]);
-
-  const handleFileChange = (e) => {
-    const selectedFile = e.target.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    image.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  function select(next) {
+    if (loading) return;
+    setResult(null);
     setError("");
-    setGeneratedCaption("");
-    if (selectedFile) {
-      if (selectedFile.size > 5 * 1024 * 1024) {
-        setError("File size must be under 5MB.");
-        return;
-      }
-      setFile(selectedFile);
-      setPreview(URL.createObjectURL(selectedFile));
-    }
-  };
-
-  const handleClear = () => {
-    setFile(null);
-    setPreview("");
-    setGeneratedCaption("");
-    setError("");
-    if (fileInputRef.current) {
-      fileInputRef.current.value = null;
-    }
-  };
-
-  const generateCaption = async () => {
-    if (!file) {
-      setError("Please upload an image first.");
+    if (
+      next &&
+      (!["image/jpeg", "image/png", "image/webp"].includes(next.type) ||
+        next.size > 5242880)
+    ) {
+      setFile(null);
+      setError("Choose a JPG, PNG or WebP up to 5 MB.");
       return;
     }
-    setError("");
+    setFile(next);
+  }
+  async function generate() {
     setLoading(true);
-    setGeneratedCaption("");
-    const formData = new FormData();
-    formData.append("image", file);
+    setError("");
+    const body = new FormData();
+    body.append("image", file);
     try {
-      const response = await axios.post("/api/posts", formData, {
-        withCredentials: true,
-      });
-      const newPost = response.data.post;
-      setGeneratedCaption(newPost.caption);
-      setPosts((prevPosts) => [newPost, ...prevPosts]);
+      const {
+        data: { post },
+      } = await api.post("/posts", body);
+      setResult(post);
+      setPosts((current) => [
+        post,
+        ...current.filter((p) => p._id !== post._id),
+      ]);
     } catch (err) {
-      setError(err.response?.data?.message || "Failed to generate caption.");
+      setError(
+        err.response?.data?.message ||
+          "Could not generate a caption. Try again.",
+      );
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleDelete = async (postId) => {
+  }
+  async function remove(id) {
+    if (!window.confirm("Delete this caption from history?")) return;
     try {
-      await axios.delete(`/api/posts/${postId}`, { withCredentials: true });
-      setPosts(posts.filter((post) => post._id !== postId));
-      toast.success("Post deleted!", { className: "toast-style" });
-    } catch (err) {
-      console.error("Failed to delete post:", err);
-      toast.error("Could not delete post.", { className: "toast-style" });
+      await api.delete("/posts/" + id);
+      setPosts((current) => current.filter((p) => p._id !== id));
+      setResult((current) => (current?._id === id ? null : current));
+    } catch {
+      toast.error("Could not delete caption.");
     }
-  };
-
-  const handleCopyCaption = () => {
-    if (generatedCaption) {
-      navigator.clipboard
-        .writeText(generatedCaption)
-        .then(() => {
-          toast.success("Caption copied!", {
-            className: "toast-style",
-          });
-        })
-        .catch(() => {
-          toast.error("Failed to copy.", {
-            className: "toast-style",
-          });
-        });
-    }
-  };
-
+  }
   return (
-    <div className="home-grid">
-      <div className="generator-column">
-        <div className="generator-card glass-card">
-          <div className="generator-header">
-            <h1>AI Caption Generator</h1>
-            <p>Transform your images into compelling captions</p>
-          </div>
-          <div
-            className="upload-box"
-            onClick={() => !loading && fileInputRef.current.click()}
-            style={{ cursor: loading ? "progress" : "pointer" }}
-          >
-            <AnimatePresence>
-              {loading && (
-                <motion.div
-                  className="loading-overlay"
-                  key="loader-overlay"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                >
-                  <LoadingDots />
-                </motion.div>
-              )}
-            </AnimatePresence>
-            <motion.div
-              className="upload-box-content"
-              animate={{ opacity: loading ? 0.1 : 1 }}
-              transition={{ duration: 0.3 }}
-            >
-              <AnimatePresence mode="wait">
-                {preview ? (
-                  <motion.img
-                    key="preview"
-                    src={preview}
-                    alt="Preview"
-                    className="image-preview"
-                    variants={contentVariants}
-                    initial="initial"
-                    animate="animate"
-                    exit="exit"
-                    transition={contentVariants.transition}
-                  />
-                ) : (
-                  <motion.div
-                    key="placeholder"
-                    className="upload-placeholder"
-                    variants={contentVariants}
-                    initial="initial"
-                    animate="animate"
-                    exit="exit"
-                    transition={contentVariants.transition}
-                  >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="48"
-                      height="48"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M21.2 15c.7-1.2 1-2.5.7-3.9-.6-2.4-2.4-4.2-4.8-4.8-.9-.3-1.8-.5-2.7-.5-1.5 0-2.8.6-3.9 1.6l-1.8 1.8c-.3.3-.5.7-.7 1a4 4 0 0 0-3.3 1.2c-1.2 1.2-1.8 2.8-1.8 4.4 0 3.3 2.7 6 6 6h7.8c1.6 0 3-1.3 3-3 0-1.1-.6-2-1.4-2.5"></path>
-                      <path d="M12 12v9"></path>
-                      <path d="m16 16-4-4-4 4"></path>
-                    </svg>
-                    <p>Drop or click to upload</p>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
+    <div className="studio">
+      <header>
+        <Brand />
+        <nav aria-label="Workspace">
+          <button aria-pressed={!library} onClick={() => setLibrary(false)}>
+            <PenLine />
+            Create
+          </button>
+          <button aria-pressed={library} onClick={() => setLibrary(true)}>
+            <History />
+            History
+          </button>
+        </nav>
+        <button
+          className="account"
+          onClick={logout}
+          title="Sign out"
+          aria-label="Sign out"
+        >
+          <span>{user.username}</span>
+          <LogOut />
+        </button>
+      </header>
+      <main hidden={library}>
+        <h1>
+          Caption studio<span>.</span>
+        </h1>
+        <div className="desk">
+          <div className="photo">
             <input
+              hidden
+              ref={input}
               type="file"
-              ref={fileInputRef}
-              onChange={handleFileChange}
-              accept="image/*"
-              style={{ display: "none" }}
-              disabled={loading}
+              accept="image/png,image/jpeg,image/webp"
+              onChange={(e) => {
+                if (e.target.files.length) select(e.target.files[0]);
+                e.target.value = "";
+              }}
             />
-          </div>
-          {error && <p className="error-text">{error}</p>}
-
-          <div className="generate-actions-container">
             <button
-              className="generate-button"
-              onClick={generateCaption}
-              disabled={!file || loading}
+              className={"drop " + (drag ? "active" : "")}
+              disabled={loading}
+              aria-label="Choose photo"
+              onClick={() => input.current.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDrag(true);
+              }}
+              onDragLeave={() => setDrag(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDrag(false);
+                select(e.dataTransfer.files[0]);
+              }}
             >
-              {loading ? "Generating..." : "Generate Caption"}
+              {file ? (
+                <img
+                  ref={image}
+                  alt="Selected photo"
+                  onError={() => {
+                    select(null);
+                    setError("This image could not be read.");
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="prints">
+                    <img src="/miso.svg" alt="" />
+                    <ImagePlus />
+                  </div>
+                  <strong>Drop a photo or browse</strong>
+                  <small>JPG, PNG or WebP · 5 MB max</small>
+                </>
+              )}
             </button>
-            {preview && !loading && (
-              <button className="clear-button" onClick={handleClear}>
-                Clear
+            {file && (
+              <button
+                className="clear"
+                disabled={loading}
+                aria-label="Clear photo"
+                onClick={() => select(null)}
+              >
+                <X />
               </button>
             )}
           </div>
-
-          <AnimatePresence>
-            {generatedCaption && !loading && (
-              <motion.div
-                className="caption-display"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.5, ease: "easeInOut" }}
+          <section className="paper">
+            <small>
+              <Sparkles />
+              Your caption
+            </small>
+            <div className="output" aria-live="polite">
+              {loading ? (
+                <Writing />
+              ) : result ? (
+                <Caption key={result._id} text={result.caption} />
+              ) : (
+                <p className="placeholder">Add a photo to get started.</p>
+              )}
+            </div>
+            {error && <p role="alert">{error}</p>}
+            <div className="actions">
+              <button
+                className="primary"
+                disabled={!file || loading}
+                onClick={generate}
               >
-                <p>{generatedCaption}</p>
-                <div className="caption-actions">
-                  <button onClick={handleCopyCaption}>Copy</button>
-                  <button onClick={generateCaption} disabled={loading}>
+                {loading ? (
+                  <>
+                    <RefreshCw className="spin" />
+                    Generating…
+                  </>
+                ) : result ? (
+                  <>
+                    <RefreshCw />
                     Regenerate
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles />
+                    Generate caption
+                  </>
+                )}
+              </button>
+              {result && !loading && (
+                <button className="copy" onClick={() => copy(result.caption)}>
+                  <Copy />
+                  Copy
+                </button>
+              )}
+            </div>
+          </section>
         </div>
-      </div>
-
-      <div className="history-column">
-        <div className="history-card glass-card">
-          <h2>History</h2>
-          <div className="history-feed">
-            {posts.length > 0 ? (
-              posts.map((post) => (
-                <div key={post._id} className="history-item">
-                  <img
-                    src={post.image}
-                    alt="Generated post"
-                    className="history-item-image"
-                  />
-                  <div className="history-item-details">
-                    <p>{post.caption}</p>
-                  </div>
-                  <button
-                    className="delete-button"
-                    onClick={() => handleDelete(post._id)}
-                  >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <polyline points="3 6 5 6 21 6"></polyline>
-                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                    </svg>
-                  </button>
-                </div>
-              ))
-            ) : (
-              <div className="no-history">
-                <p>No history yet.</p>
+      </main>
+      <main className="library" hidden={!library}>
+        <h1>
+          History<span>.</span>
+        </h1>
+        <div className="archive">
+          {history ? (
+            <p role="status">{history}</p>
+          ) : (
+            !posts.length && (
+              <div className="empty">
+                <History size={32} />
+                Your saved captions will appear here.
               </div>
-            )}
-          </div>
+            )
+          )}
+          {posts.map((post) => (
+            <article key={post._id}>
+              <img src={post.image} alt="" loading="lazy" />
+              <Caption text={post.caption}/>
+              <button
+                aria-label="Copy caption"
+                onClick={() => copy(post.caption)}
+              >
+                <Copy />
+              </button>
+              <button
+                aria-label="Delete caption"
+                onClick={() => remove(post._id)}
+              >
+                <Trash2 />
+              </button>
+            </article>
+          ))}
         </div>
-      </div>
+      </main>
     </div>
   );
 }
-
-export default Home;

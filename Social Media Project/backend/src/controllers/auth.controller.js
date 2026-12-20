@@ -1,54 +1,63 @@
-const userModel = require('../models/user.model');
-const jwt = require("jsonwebtoken")
+const User = require("../models/user.model");
+const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 
-async function registerController(req, res) {
-    const { username, password } = req.body;
-
-    const isUserAlreadyExist = await userModel.findOne({ username });
-
-    if (isUserAlreadyExist) {
-        return res.status(400).json({ message: "User already exists" });
+function authenticate(register) {
+  return async (req, res) => {
+    const { username, password } = req.body || {};
+    if (
+      typeof username !== "string" ||
+      !username.trim() ||
+      typeof password !== "string" ||
+      !password
+    ) {
+      return res
+        .status(400)
+        .json({ message: "Enter your username and password." });
     }
-
-    const user = await userModel.create({
-        username,
-        password: await bcrypt.hash(password, 10)
-    })
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET);
-    res.cookie("token", token)
-    return res.status(201).json({ message: "User created successfully", token });
-}
-
-async function loginController(req, res) {
-    const { username, password } = req.body;
-
-    const user = await userModel.findOne({
-        username
-    })
-
-    if (!user) {
-        return res.status(400).json({ message: "User not found" });
+    if (register && (password.length < 8 || Buffer.byteLength(password) > 72)) {
+      return res
+        .status(400)
+        .json({
+          message:
+            "Use at least 8 characters and at most 72 bytes for your password.",
+        });
     }
-
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-
-    if (!isPasswordValid) {
-        return res.status(400).json({ message: "Invalid password" });
+    let user;
+    if (register) {
+      try {
+        user = await User.create({
+          username,
+          password: await bcrypt.hash(password, 10),
+        });
+      } catch (error) {
+        if (error.code === 11000 && error.keyPattern?.username)
+          return res.status(409).json({ message: "That username is taken." });
+        throw error;
+      }
+    } else {
+      user = await User.findOne({ username });
+      if (!user || !(await bcrypt.compare(password, user.password))) {
+        return res
+          .status(401)
+          .json({ message: "Incorrect username or password." });
+      }
     }
-
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET);
-    res.cookie("token", token);
-    return res.status(200).json({ 
-        message: "Login successful", 
-        user: {
-            username: user.username,
-            id: user._id
-        }, 
+    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
+      expiresIn: "7d",
     });
+    res.cookie("token", token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 604800000,
+    });
+    res
+      .status(register ? 201 : 200)
+      .json({ user: { id: user._id, username: user.username } });
+  };
 }
-
 module.exports = {
-    registerController,
-    loginController
-}
+  loginController: authenticate(false),
+  registerController: authenticate(true),
+};

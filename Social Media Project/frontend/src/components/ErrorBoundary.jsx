@@ -1,4 +1,4 @@
-import React from 'react';
+import React from "react";
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -6,13 +6,13 @@ class ErrorBoundary extends React.Component {
     this.state = { hasError: false };
   }
 
-  static getDerivedStateFromError(error) {
+  static getDerivedStateFromError() {
     return { hasError: true };
   }
 
   componentDidCatch(error, errorInfo) {
     // You can log the error to an error reporting service here
-    console.log('Error caught by boundary:', error, errorInfo);
+    console.log("Error caught by boundary:", error, errorInfo);
   }
 
   render() {

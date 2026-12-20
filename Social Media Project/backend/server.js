@@ -1,9 +1,18 @@
-require('dotenv').config();
-const app = require('./src/app');
-const connectDB = require('./src/db/db');
+require("dotenv").config();
+const app = require("./src/app");
+const connectDB = require("./src/db/db");
 
-connectDB();
-
-app.listen(3000, () => {
-    console.log('Server is running on port 3000')
+async function start() {
+  if (!process.env.JWT_SECRET || !process.env.MONGO_URI)
+    throw new Error("Missing configuration");
+  await connectDB();
+  const port = process.env.PORT || 3010;
+  app.listen(port, () => console.log("Stillnote listening on port", port));
+}
+start().catch((error) => {
+  console.error(
+    "Startup failed. Check JWT_SECRET, MONGO_URI and database connectivity.",
+    error.name,
+  );
+  process.exitCode = 1;
 });

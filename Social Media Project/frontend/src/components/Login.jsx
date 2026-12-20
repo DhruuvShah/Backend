@@ -1,59 +1,138 @@
-import React, { useState, useContext } from "react";
-import { useNavigate } from "react-router-dom";
-import { AuthContext } from "../context/AuthContext";
-import "../components/Form.css";
+import Brand from "./Brand";
+import { Caption } from "./Caption";
+import { Sparkles, RefreshCw } from "lucide-react";
+import { useState, useContext } from "react";
+import { Link } from "react-router-dom";
+import {
+  ArrowRight,
+  UserRound,
+  LockKeyhole,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+} from "lucide-react";
+import { AuthContext } from "../context/auth";
 
-function Login() {
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
+export default function Login({ register = false }) {
+  const { authenticate } = useContext(AuthContext);
+  const [visible, setVisible] = useState(false);
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const { login } = useContext(AuthContext);
-  const navigate = useNavigate();
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  async function submit(event) {
+    event.preventDefault();
+    const credentials = Object.fromEntries(new FormData(event.currentTarget));
+    setPending(true);
     setError("");
     try {
-      await login(username, password);
-      navigate("/");
+      await authenticate(register ? "register" : "login", credentials);
     } catch (err) {
-      setError(err.response?.data?.message || "Login failed");
+      setError(
+        err.response?.data?.message ||
+          "Cannot reach Stillnote. Please try again.",
+      );
+    } finally {
+      setPending(false);
     }
-  };
-
+  }
+  const [example, setExample] = useState(0);
+  const captions = [
+    "Behind every great shot is a cat with a camera.",
+    "Golden hour, through a cat’s eyes.",
+    "Paws on the shutter. Eyes on the prize.",
+  ];
   return (
-    <div className="form-page-container">
-      <div className="form-glass-card glass-card">
-        <form onSubmit={handleSubmit}>
-          <h2>Welcome Back</h2>
-          {error && <p className="error-message">{error}</p>}
-          <div className="form-group">
-            <label>Username</label>
+    <main className="welcome">
+      <section className="access">
+        <Brand />
+        <form onSubmit={submit}>
+          <h1>
+            {register ? "Create an account" : "Welcome back"}
+            <span>.</span>
+          </h1>
+          <p>
+            {register
+              ? "Start turning photos into captions."
+              : "Sign in to create and save photo captions."}
+          </p>
+          <label htmlFor="username">Username</label>
+          <div className="field">
+            <UserRound />
             <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              className="form-input"
+              id="username"
+              name="username"
+              autoComplete="username"
+              placeholder="Username"
               required
+              pattern=".*\S.*"
             />
           </div>
-          <div className="form-group">
-            <label>Password</label>
+          <label htmlFor="password">Password</label>
+          <div className="field">
+            <LockKeyhole />
             <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="form-input"
+              id="password"
+              type={visible ? "text" : "password"}
+              name="password"
+              autoComplete={register ? "new-password" : "current-password"}
+              placeholder={register ? "At least 8 characters" : "Password"}
+              minLength={register ? 8 : 1}
               required
             />
+            <button
+              type="button"
+              aria-label={visible ? "Hide password" : "Show password"}
+              onClick={() => setVisible(!visible)}
+            >
+              {visible ? <EyeOff /> : <Eye />}
+            </button>
           </div>
-          <button type="submit" className="form-button">
-            Login
+          {error && <p role="alert">{error}</p>}
+          <button className="primary" disabled={pending}>
+            {pending ? (
+              <>
+                <LoaderCircle className="spin" />
+                Please wait
+              </>
+            ) : (
+              <>
+                {register ? "Create account" : "Sign in"}
+                <ArrowRight />
+              </>
+            )}
           </button>
+          <p className="switch">
+            {register ? "Already a member?" : "New to Stillnote?"}{" "}
+            <Link to={register ? "/login" : "/register"}>
+              {register ? "Sign in" : "Create account"}
+            </Link>
+          </p>
         </form>
-      </div>
-    </div>
+      </section>
+      <aside className="poster" aria-label="Example caption">
+        <img
+          src="/miso.svg"
+          alt="A black cat taking a picture among flowers at sunset"
+        />
+        <div className="sample glass">
+          <div>
+            <small>
+              <Sparkles size={15} />
+              Sample caption
+            </small>
+            <div aria-live="polite">
+              <Caption key={example} text={captions[example]} />
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Next sample caption"
+            title="Next sample"
+            onClick={() => setExample((example + 1) % captions.length)}
+          >
+            <RefreshCw />
+          </button>
+        </div>
+      </aside>
+    </main>
   );
 }
-
-export default Login;

@@ -1,30 +1,18 @@
-const jwt = require("jsonwebtoken")
-const userModel = require('../models/user.model')
+const jwt = require("jsonwebtoken");
+const User = require("../models/user.model");
 
-
-async function authMiddleware (req, res, next){
-    const token = req.cookies.token;
-
-    if (!token) {
-        return res.status(401).json({
-            message: "Unauthorized access, please login first"
-        })
-    }
-
-    try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET)
-
-        const user = await userModel.findOne({
-            _id: decoded.id
-        })  
-        
-        req.user = user
-        next()     
-    } catch (error) {
-        return res.status(401).json({
-            message: "Invalid token, please login again"
-        })
-    }
-}
-
-module.exports = authMiddleware;
+module.exports = async function authMiddleware(req, res, next) {
+  let decoded;
+  try {
+    decoded = jwt.verify(req.cookies.token, process.env.JWT_SECRET, {
+      algorithms: ["HS256"],
+      maxAge: "7d",
+    });
+  } catch {
+    return res.status(401).json({ message: "Please sign in again." });
+  }
+  req.user = await User.findById(decoded.id).select("_id username");
+  if (!req.user)
+    return res.status(401).json({ message: "Please sign in again." });
+  next();
+};
