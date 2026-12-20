@@ -1,0 +1,11 @@
+{
+  "name": "echo",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix Frontend run build",
+    "prestart": "npm run build",
+    "start": "node Backend/server.js",
+    "dev": "npm --prefix Frontend run dev",
+    "test": "node --test Backend/test/*.test.js Frontend/test/*.test.js"
+  }
+}
