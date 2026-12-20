@@ -1,11 +1,31 @@
-* {
-  margin: 0%;
-  padding: 0%;
-  box-sizing: border-box;
+@font-face {
+  font-family: "SF Pro Text";
+  src: url("/fonts/Text-Regular.woff") format("woff");
+  font-weight: 400;
+  font-display: swap;
 }
-
-html,
-body {
-  height: 100%;
-  width: 100%;
+@font-face {
+  font-family: "SF Pro Text";
+  src: url("/fonts/Text-Semibold.woff") format("woff");
+  font-weight: 600 700;
+  font-display: swap;
 }
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("/fonts/Display-Heavy.woff") format("woff");
+  font-weight: 800 900;
+  font-display: swap;
+}
+:root {
+  font-family: "SF Pro Text", "Segoe UI", Arial, sans-serif;
+  color: #201e1b;
+  background: radial-gradient(ellipse at 20% 55%, #ffdce4, transparent 55%), radial-gradient(ellipse at 86% 75%, #ede4ff, transparent 52%), #fff9ed;
+  --ink: #201e1b;
+  --paper: #fffaf0;
+}
+* { box-sizing: border-box; margin: 0; padding: 0 }
+button, summary { font: inherit; color: inherit; cursor: pointer }
+button { background: none; border: none }
+button:disabled { cursor: default }
+:focus-visible { outline: 3px solid #7351cf; outline-offset: 4px }
+svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }

@@ -31,9 +31,13 @@ async function createOrder(req, res) {
       status: "PENDING",
     });
 
-    res.status(201).json(order);
+    res.status(201).json({ ...order, keyId: process.env.RAZORPAY_KEY_ID });
   } catch (error) {
-    console.error(error);
+    if (error.statusCode === 401) {
+      console.error("Razorpay rejected the API credentials. Check the key pair in Backend/.env.");
+      return res.status(503).json({ code: "PAYMENT_AUTH_FAILED" });
+    }
+    console.error("Order creation failed", error.statusCode, error.error?.code || error.name);
     if (!res.headersSent) {
       res.status(500).json({ error: "Error creating order" });
     }
