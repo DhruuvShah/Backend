@@ -1,188 +1,111 @@
-import React, { useEffect, useRef, useState } from "react";
-import * as faceapi from "face-api.js";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
 
-import { useMood } from "./MoodContext";
-import { ScanIcon, MoodEmoji, THEME } from "./UIGraphics";
-import styles from "./FacialExpression.module.css";
+let models;
+const cameraErrors = {
+  NotAllowedError: "Camera access is blocked. Allow camera access for this site in your browser, then try again.",
+  NotFoundError: "No camera detected. Connect a webcam and try again.",
+  NotReadableError: "The camera could not start. Close other apps using your camera and try again.",
+};
+async function loadDetector() {
+  const api = await import("face-api.js");
+  models ??= Promise.all(
+    [
+      api.nets.tinyFaceDetector,
+      api.nets.faceLandmark68Net,
+      api.nets.faceExpressionNet,
+    ].map((net) => net.loadFromUri("/models")),
+  ).catch((error) => {
+    models = null;
+    throw error;
+  });
+  await models;
+  return api;
+}
 
-// Constants
-const MODEL_URL = "/models";
-const DETECTION_INTERVAL = 400; // ms
-
-export default function FacialExpression() {
-  const { mood, setMood, setConfidence, setStatus, status } = useMood();
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const intervalRef = useRef(null);
-  const [isModelsLoaded, setIsModelsLoaded] = useState(false);
-  const [isDetecting, setIsDetecting] = useState(false);
-  const [detectedEmotions, setDetectedEmotions] = useState({});
-
-  // 1. Load Face-API Models
+export default function FacialExpression({ choose }) {
+  const video = useRef();
+  const [message, setMessage] = useState("Allow camera access to begin.");
+  const [attempt, retry] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const onResult = useRef(choose);
   useEffect(() => {
-    const loadModels = async () => {
+    let stream,
+      stopped = false,
+      timer;
+    const stop = () => stream?.getTracks().forEach((track) => track.stop());
+    async function scan() {
       try {
-        await Promise.all([
-          faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-          faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL),
-        ]);
-        setIsModelsLoaded(true);
-        setStatus("Models loaded. Ready for camera.");
-      } catch (error) {
-        console.error("Failed to load models", error);
-        setStatus("Error loading AI models.");
-      }
-    };
-    loadModels();
-  }, [setStatus]);
-
-  // 2. Initialize Camera
-  const startCamera = async () => {
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 480, height: 320 } });
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: 480 },
+        });
+        if (stopped) return stop();
+        video.current.srcObject = stream;
+        setMessage("Preparing the scanner…");
+        await video.current.play();
+        const api = await loadDetector();
+        for (let i = 0; i < 16 && !stopped; i++) {
+          setMessage(
+            i < 3
+              ? "Center your face in the frame."
+              : "Looking for a face. Try brighter light.",
+          );
+          await new Promise((resolve) => {
+            timer = setTimeout(resolve, 400);
+          });
+          if (stopped) return;
+          const result = await api
+            .detectSingleFace(video.current, new api.TinyFaceDetectorOptions())
+            .withFaceLandmarks()
+            .withFaceExpressions();
+          if (stopped) return;
+          if (result) {
+            const [name, score] = Object.entries(result.expressions).sort(
+              (a, b) => b[1] - a[1],
+            )[0];
+            stop();
+            onResult.current(name, Math.round(score * 100));
+            return;
+          }
         }
+        if (!stopped) setMessage("No face found. Try again in brighter light.");
       } catch (error) {
-        console.error("Camera permission denied", error);
-        setStatus("Camera permission denied.");
+        if (!stopped) {
+          if (stream) {
+            console.error("Expression scanner failed", error.name, error.message);
+            setMessage("The expression scanner could not start. Reload the page and try again.");
+          } else {
+            setMessage(cameraErrors[error.name] ?? "Camera unavailable. Open this page in a browser with camera support.");
+          }
+        }
       }
+      stop();
+      if (!stopped) setFailed(true);
     }
-  };
-
-  useEffect(() => {
-    if (isModelsLoaded) {
-      startCamera();
-    }
-    // Cleanup on unmount
+    // Cancel the initial development-mode effect before it requests a second stream.
+    timer = setTimeout(scan, 0);
     return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-      if (videoRef.current && videoRef.current.srcObject) {
-        videoRef.current.srcObject.getTracks().forEach(track => track.stop());
-      }
+      stopped = true;
+      clearTimeout(timer);
+      stop();
     };
-  }, [isModelsLoaded]);
-
-
-  // 3. Mood Detection Logic
-  const handleDetection = async () => {
-    if (!videoRef.current || videoRef.current.paused || videoRef.current.ended) {
-      return;
-    }
-
-    const detections = await faceapi
-      .detectAllFaces(videoRef.current, new faceapi.TinyFaceDetectorOptions())
-      .withFaceLandmarks()
-      .withFaceExpressions();
-
-    if (detections.length > 0) {
-      const expressions = detections[0].expressions;
-      const dominantEmotion = Object.keys(expressions).reduce((a, b) => (expressions[a] > expressions[b] ? a : b));
-
-      setDetectedEmotions(expressions);
-      setMood(dominantEmotion);
-      setConfidence(expressions[dominantEmotion]);
-      setStatus(`Detected: ${dominantEmotion}`);
-
-      // Draw overlay on canvas
-      if (canvasRef.current) {
-        canvasRef.current.innerHTML = "";
-        const dims = faceapi.matchDimensions(canvasRef.current, videoRef.current, true);
-        // const resizedResults = faceapi.resizeResults(detections, dims);
-        // Only draw face detections box for clarity
-        faceapi.draw.drawDetections(canvasRef.current);
-      }
-    } else {
-      setStatus("Searching for face...");
-      // Reset to neutral if no face is found
-      setMood("neutral");
-      setConfidence(0);
-      setDetectedEmotions({});
-    }
-  };
-
-  const toggleDetection = () => {
-    if (isDetecting) {
-      clearInterval(intervalRef.current);
-      setIsDetecting(false);
-      setStatus("Detection paused.");
-    } else {
-      setIsDetecting(true);
-      setStatus("Starting detection...");
-      intervalRef.current = setInterval(handleDetection, DETECTION_INTERVAL);
-    }
-  };
-
+  }, [attempt]);
   return (
-    <div className={styles.fxContainer}>
-      <div className={`${styles.videoWrap} ${isDetecting ? styles.isScanning : ""}`}>
-        <video ref={videoRef} autoPlay muted playsInline className={styles.video} onPlay={() => setStatus("Camera active.")} />
-        <canvas ref={canvasRef} className={styles.overlayCanvas} />
-        <AnimatePresence>
-          {!isDetecting && (
-             <motion.div
-                className={styles.cameraOffOverlay}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-            >
-              <div className={styles.statusText}>{status}</div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      <div className={styles.controls}>
-        <div className={styles.moodDisplay}>
-           <MoodEmoji />
-           <div className={styles.moodText}>
-              <AnimatePresence mode="wait">
-                <motion.span
-                  key={mood}
-                  initial={{ y: 20, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  exit={{ y: -20, opacity: 0 }}
-                  transition={{ duration: 0.4, ease: "easeInOut" }}
-                >
-                  {THEME[mood]?.label || "Neutral"}
-                </motion.span>
-              </AnimatePresence>
-           </div>
-        </div>
-        <motion.button
-          className={styles.ctaButton}
-          onClick={toggleDetection}
-          disabled={!isModelsLoaded}
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.97, transition: {duration: 0.1} }}
+    <>
+      <h2 id="heading">Mood scan</h2>
+      <video ref={video} muted playsInline hidden={failed} />
+      <p role="status">{message}</p>
+      {failed && (
+        <button
+          className="scan"
+          onClick={() => {
+            setFailed(false);
+            retry(attempt + 1);
+          }}
         >
-          <ScanIcon />
-          {isDetecting ? "Pause Detection" : "Start Detection"}
-        </motion.button>
-      </div>
-
-      <div className={styles.confidenceSection}>
-        <h4 className={styles.confidenceTitle}>Emotion Confidence</h4>
-        <div className={styles.confidenceGrid}>
-          {Object.entries(THEME).map(([key, value]) => (
-            <div key={key} className={styles.confidenceItem}>
-              <span className={styles.emotionLabel}>{value.label}</span>
-              <div className={styles.progressBar}>
-                <motion.div
-                  className={styles.progressFill}
-                  initial={{ width: 0 }}
-                  animate={{ width: `${(detectedEmotions[key] || 0) * 100}%` }}
-                  transition={{ duration: 0.4, ease: "easeInOut" }}
-                  style={{ backgroundColor: `hsl(${value.hsl})`}}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
+          Try again
+        </button>
+      )}
+      <p>Processed on your device. Your video stays private.</p>
+    </>
   );
 }

@@ -6,7 +6,7 @@ const app = express();
 app.use(express.json());
 const frontendURL = "https://your-frontend-name.vercel.app";
 app.use(cors({
-  origin: [frontendURL, "http://localhost:5173"]
+  origin: [frontendURL, "http://localhost:5173", "http://127.0.0.1:5173"]
 }));
 
 app.use('/', songRoutes);
